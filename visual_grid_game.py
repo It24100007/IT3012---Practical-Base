@@ -1,6 +1,7 @@
 # visual_grid_game.py
 import random
 import tkinter as tk
+from agent import SimpleReflexAgent, ModelBasedAgent
 
 
 class VisualGridHuntGame:
@@ -10,14 +11,13 @@ class VisualGridHuntGame:
         self.width = width
         self.height = height
         self.agent_pos = [0, 0]  # Starting position (x, y)
+        self.agent_direction = 'Right'  # NEW: tracks facing direction for partial observability
 
         if custom_walls is not None:
             self.walls = set(custom_walls)
         else:
-            # Generate some default scattered walls for a larger grid
             self.walls = {(2, 2), (2, 3), (5, 5), (6, 5), (3, 7)}
 
-        # Dynamically generate random food positions avoiding walls and agent start
         self.food_positions = set()
         while len(self.food_positions) < num_food:
             fx = random.randint(0, self.width - 1)
@@ -26,7 +26,6 @@ class VisualGridHuntGame:
             if pos_tuple != (0, 0) and pos_tuple not in self.walls:
                 self.food_positions.add(pos_tuple)
 
-        # Generate toxic traps avoiding position (0,0), walls, and food
         self.toxic_traps = set()
         while len(self.toxic_traps) < num_toxic_traps:
             tx = random.randint(0, self.width - 1)
@@ -38,7 +37,6 @@ class VisualGridHuntGame:
                 pos_tuple not in self.toxic_traps):
                 self.toxic_traps.add(pos_tuple)
 
-        # Generate adversarial opponents
         self.opponents = []
         while len(self.opponents) < num_opponents:
             ox = random.randint(0, self.width - 1)
@@ -51,21 +49,34 @@ class VisualGridHuntGame:
         self.steps = 0
         self.collision = False
 
+    def _cell_ahead(self):
+        """Returns the (x, y) coordinate of the cell adjacent to the agent in its facing direction."""
+        x, y = self.agent_pos
+        if self.agent_direction == 'Up':
+            y = min(self.height - 1, y + 1)
+        elif self.agent_direction == 'Down':
+            y = max(0, y - 1)
+        elif self.agent_direction == 'Left':
+            x = max(0, x - 1)
+        elif self.agent_direction == 'Right':
+            x = min(self.width - 1, x + 1)
+        return (x, y)
+
     def get_percept(self) -> dict:
+        # PARTIAL OBSERVABILITY: no more global agent_pos or opponent_positions.
+        # Only local booleans based on the cell directly ahead of the agent.
+        ahead = self._cell_ahead()
         return {
-            'agent_pos': list(self.agent_pos),
-            'opponent_positions': [list(op) for op in self.opponents],
-            'smells_food': tuple(self.agent_pos) in self.food_positions,
-            'smells_toxin': tuple(self.agent_pos) in self.toxic_traps,  # NEW SENSOR
-            'hit_wall': tuple(self.agent_pos) in self.walls,
-            'collision': self.collision,
-            'score': self.score,
-            'remaining_food': len(self.food_positions)
+            'wall_ahead': ahead in self.walls,
+            'food_here': tuple(self.agent_pos) in self.food_positions,
         }
 
     def execute_action(self, action: str):
         self.steps += 1
         new_pos = list(self.agent_pos)
+
+        if action in ('Up', 'Down', 'Left', 'Right'):
+            self.agent_direction = action  # NEW: update facing direction
 
         if action == 'Up':
             new_pos[1] = min(self.height - 1, new_pos[1] + 1)
@@ -86,7 +97,6 @@ class VisualGridHuntGame:
             self.food_positions.remove(tuple_pos)
             self.score += 20
 
-        # Check for toxic traps
         if tuple_pos in self.toxic_traps:
             self.score -= 10
             self.toxic_traps.remove(tuple_pos)
@@ -114,6 +124,7 @@ class GridGameGUI:
     """Tkinter wrapper that dynamically scales cell sizes to keep larger grids on screen."""
 
     def __init__(self, root, width=10, height=10, num_food=12, num_opponents=2, walls=None, num_toxic_traps=3):
+        self.agent = ModelBasedAgent()
         self.root = root
         self.root.title("IT3012 - Scalable Multi-Agent Grid Hunt")
 
@@ -190,7 +201,8 @@ class GridGameGUI:
 
         def step():
             if not self.env.is_done():
-                action = random.choice(['Up', 'Down', 'Left', 'Right'])
+                percept = self.env.get_percept() 
+                action = self.agent.sense_and_act(percept)
                 self.env.execute_action(action)
 
                 self.draw_grid()
