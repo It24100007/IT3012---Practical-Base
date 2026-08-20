@@ -1,7 +1,7 @@
 # visual_grid_game.py
 import random
 import tkinter as tk
-from agent import SimpleReflexAgent, ModelBasedAgent
+from agent import SimpleReflexAgent, ModelBasedAgent, SearchAgent
 
 
 class VisualGridHuntGame:
@@ -127,7 +127,8 @@ class GridGameGUI:
     """Tkinter wrapper that dynamically scales cell sizes to keep larger grids on screen."""
 
     def __init__(self, root, width=10, height=10, num_food=12, num_opponents=2, walls=None, num_toxic_traps=3):
-        self.agent = ModelBasedAgent()
+        self.agent = SearchAgent()
+        self.agent.active_algo = 'BFS'
         self.root = root
         self.root.title("IT3012 - Scalable Multi-Agent Grid Hunt")
 
@@ -150,6 +151,19 @@ class GridGameGUI:
         self.btn = tk.Button(root, text="Start Simulation", command=self.run_loop, font=("Arial", 12), bg="#000066",
                              fg="white")
         self.btn.pack(pady=5)
+
+        # Algorithm selection menu so user can switch between BFS/DFS/UCS at runtime
+        self.algo_var = tk.StringVar(value=getattr(self.agent, 'active_algo', 'BFS'))
+        algo_menu = tk.OptionMenu(root, self.algo_var, 'BFS', 'DFS', 'UCS')
+        algo_menu.config(font=("Arial", 10))
+        algo_menu.pack(pady=2)
+        def _on_algo_change(*_args):
+            self.agent.active_algo = self.algo_var.get()
+        # use trace_add for modern tkinter; fallback to trace if unavailable
+        try:
+            self.algo_var.trace_add('write', _on_algo_change)
+        except AttributeError:
+            self.algo_var.trace('w', _on_algo_change)
 
         self.draw_grid()
 
@@ -212,7 +226,11 @@ class GridGameGUI:
                 self.label.config(text=f"Score: {self.env.score} | Steps: {self.env.steps} | Action: {action}")
                 self.root.after(250, step)
             else:
-                end_text = f"Collision! Game Over! Final Score: {self.env.score}" if self.env.collision else f"Finished! Final Score: {self.env.score}"
+                algo = getattr(self.agent, 'active_algo', 'N/A')
+                if self.env.collision:
+                    end_text = f"Collision! Game Over! Final Score: {self.env.score} | Steps: {self.env.steps} | Algorithm: {algo}"
+                else:
+                    end_text = f"Finished! Final Score: {self.env.score} | Steps: {self.env.steps} | Algorithm: {algo}"
                 self.label.config(text=end_text)
                 self.btn.config(state="normal")
 
