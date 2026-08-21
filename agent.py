@@ -166,8 +166,10 @@ class SearchAgent:
             self.last_action = None
 
         if not self.plan:
-            all_food = percept.get('all_food', [])
-            if not all_food:
+            remaining_food = percept['remaining_food']
+            all_food = percept['all_food']
+            
+            if remaining_food == 0:
                 return 'Stay'
 
             def manhattan(a, b):
